@@ -1,0 +1,247 @@
+<html>
+<head>
+<title>DAT to VP Converter</title>
+<HTA:APPLICATION
+  ID="oHTA"
+  APPLICATIONNAME="DAT to VP Converter"
+  SCROLL="no"
+  SINGLEINSTANCE="yes"
+  BORDER="dialog"
+  MAXIMIZEBUTTON="no"
+  MINIMIZEBUTTON="yes"
+  INNERBORDER="no"
+  SYSMENU="yes"
+/>
+<style>
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #f0f0f0;
+    margin: 0;
+    padding: 20px;
+    font-size: 13px;
+  }
+  h2 {
+    margin: 0 0 16px 0;
+    font-size: 16px;
+    color: #1a1a1a;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  #pathBox {
+    flex: 1;
+    padding: 6px 8px;
+    border: 1px solid #bbb;
+    background: #fff;
+    font-family: "Segoe UI", Arial;
+    font-size: 12px;
+    color: #333;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  button {
+    padding: 6px 14px;
+    font-family: "Segoe UI", Arial;
+    font-size: 12px;
+    cursor: pointer;
+    border: 1px solid #999;
+    background: #e8e8e8;
+    white-space: nowrap;
+  }
+  button:hover { background: #d8d8d8; }
+  button:active { background: #c8c8c8; }
+  #convertBtn {
+    width: 100%;
+    padding: 8px;
+    background: #0066cc;
+    color: #fff;
+    border: none;
+    font-size: 13px;
+    font-weight: bold;
+    margin-top: 8px;
+    cursor: pointer;
+  }
+  #convertBtn:hover { background: #0055aa; }
+  #convertBtn:disabled { background: #999; cursor: default; }
+  #log {
+    width: 100%;
+    height: 160px;
+    border: 1px solid #bbb;
+    background: #fafafa;
+    font-family: "Courier New", monospace;
+    font-size: 11px;
+    padding: 8px;
+    overflow-y: auto;
+    box-sizing: border-box;
+    color: #222;
+    margin-top: 10px;
+    resize: none;
+  }
+  hr { border: none; border-top: 1px solid #ccc; margin: 14px 0; }
+</style>
+</head>
+<body>
+
+<h2>DAT &#8594; VP Converter</h2>
+
+<div class="row">
+  <div id="pathBox">No file or folder selected</div>
+  <button onclick="browseFile()">File(s)</button>
+  <button onclick="browseFolder()">Folder</button>
+</div>
+
+<hr />
+
+<textarea id="log" readonly></textarea>
+
+<button id="convertBtn" disabled onclick="runConvert()">Convert</button>
+
+<script language="VBScript">
+
+Dim selectedFiles()
+Dim selectedCount
+
+selectedCount = 0
+
+Sub browseFile()
+  Dim dlg, result, files, i
+  Set dlg = CreateObject("UserAccounts.CommonDialog")
+  dlg.Filter = "DAT Files|*.dat|All Files|*.*"
+  dlg.FilterIndex = 1
+  dlg.Flags = &H200  ' allow multi-select
+  dlg.InitialDir = ""
+  result = dlg.ShowOpen()
+
+  If result Then
+    Dim rawPath
+    rawPath = dlg.FileName
+    ' Multi-select returns null-separated paths; split on null char
+    Dim parts
+    parts = Split(rawPath, Chr(0))
+    If UBound(parts) = 0 Then
+      ' Single file
+      selectedCount = 1
+      ReDim selectedFiles(0)
+      selectedFiles(0) = rawPath
+      document.getElementById("pathBox").innerText = GetFileName(rawPath)
+    Else
+      ' Multiple: first element is directory, rest are filenames
+      Dim dir
+      dir = parts(0)
+      selectedCount = UBound(parts)
+      ReDim selectedFiles(selectedCount - 1)
+      For i = 1 To UBound(parts)
+        If parts(i) <> "" Then
+          selectedFiles(i - 1) = dir & "\" & parts(i)
+        End If
+      Next
+      document.getElementById("pathBox").innerText = selectedCount & " file(s) selected"
+    End If
+    document.getElementById("convertBtn").disabled = False
+    document.getElementById("log").value = ""
+  End If
+End Sub
+
+Sub browseFolder()
+  Dim shell, folder
+  Set shell = CreateObject("Shell.Application")
+  Set folder = shell.BrowseForFolder(0, "Select folder containing .dat files", 0, "")
+  If Not IsNull(folder) And Not IsEmpty(folder) Then
+    Dim folderPath
+    folderPath = folder.Self.Path
+    CollectDatFiles folderPath
+    If selectedCount > 0 Then
+      document.getElementById("pathBox").innerText = GetFileName(folderPath) & "  (" & selectedCount & " .dat file(s))"
+      document.getElementById("convertBtn").disabled = False
+    Else
+      document.getElementById("pathBox").innerText = "No .dat files found in that folder"
+      document.getElementById("convertBtn").disabled = True
+    End If
+    document.getElementById("log").value = ""
+  End If
+End Sub
+
+Sub CollectDatFiles(folderPath)
+  Dim fso, folder, files, file, subfolders, subfolder
+  Dim tempList()
+  Dim count
+  count = 0
+  ReDim tempList(0)
+
+  Set fso = CreateObject("Scripting.FileSystemObject")
+  If Not fso.FolderExists(folderPath) Then Exit Sub
+
+  CollectRecursive fso, folderPath, tempList, count
+  selectedCount = count
+  ReDim selectedFiles(count - 1)
+  Dim i
+  For i = 0 To count - 1
+    selectedFiles(i) = tempList(i)
+  Next
+End Sub
+
+Sub CollectRecursive(fso, folderPath, ByRef arr, ByRef count)
+  Dim folder, file, subfolder
+  Set folder = fso.GetFolder(folderPath)
+  For Each file In folder.Files
+    If LCase(fso.GetExtensionName(file.Path)) = "dat" Then
+      If count > UBound(arr) Then ReDim Preserve arr(count + 99)
+      arr(count) = file.Path
+      count = count + 1
+    End If
+  Next
+  For Each subfolder In folder.SubFolders
+    CollectRecursive fso, subfolder.Path, arr, count
+  Next
+End Sub
+
+Sub runConvert()
+  Dim fso, i, src, dest, log, converted, failed
+  Set fso = CreateObject("Scripting.FileSystemObject")
+  log = ""
+  converted = 0
+  failed = 0
+
+  document.getElementById("convertBtn").disabled = True
+
+  For i = 0 To selectedCount - 1
+    src = selectedFiles(i)
+    dest = fso.GetParentFolderName(src) & "\" & fso.GetBaseName(src) & ".vp"
+    On Error Resume Next
+    fso.CopyFile src, dest, True
+    If Err.Number = 0 Then
+      log = log & Chr(10) & Chr(10) & "[OK]  " & fso.GetFileName(dest)
+      converted = converted + 1
+    Else
+      log = log & Chr(10) & Chr(10) & "[ERR] " & fso.GetFileName(src) & ": " & Err.Description
+      failed = failed + 1
+      Err.Clear
+    End If
+    On Error GoTo 0
+  Next
+
+  log = log & Chr(10) & Chr(10) & "Done - " & converted & " converted"
+  If failed > 0 Then log = log & ", " & failed & " failed"
+  document.getElementById("log").value = Mid(log, 3)
+  document.getElementById("convertBtn").disabled = False
+End Sub
+
+Function GetFileName(path)
+  Dim fso
+  Set fso = CreateObject("Scripting.FileSystemObject")
+  GetFileName = fso.GetFileName(path)
+End Function
+
+</script>
+
+<script language="JavaScript">
+  window.resizeTo(520, 380);
+  window.moveTo((screen.width - 520) / 2, (screen.height - 380) / 2);
+</script>
+
+</body>
+</html>
